@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Opportunity Alerts – Admin</title>
+<meta name="claude:search" content="Admin portal for a university opportunity alert system. Officers log in, post scholarships, grants, internships and jobs, approve or reject partner submissions, and view alert delivery statistics.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--ink:#16232e;--mut:#5d6b76;--line:#d5dde3;--bg:#f2f5f7;--card:#fff;--acc:#0a7c78}
+@media(prefers-color-scheme:dark){:root{--ink:#e6edf1;--mut:#97a6b1;--line:#2c3b46;--bg:#10181e;--card:#17222a;--acc:#3cc3bd}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;gap:1rem;align-items:center;padding:.8rem 1.2rem;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font:600 1.1rem Georgia,serif;margin:0;flex:1}
+nav button,button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:.35rem .8rem;border-radius:6px;cursor:pointer}
+nav button.on,button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+main{max-width:900px;margin:1.2rem auto;padding:0 1rem}
+.row{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.8rem 1rem;margin-bottom:.6rem;display:flex;gap:1rem;align-items:center}
+.row div:first-child{flex:1}.mut{color:var(--mut);font-size:13px}
+input,select,textarea{font:inherit;width:100%;padding:.45rem;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);margin:.2rem 0 .7rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 1rem}@media(max-width:600px){.grid{grid-template-columns:1fr}}
+.stat{font:600 1.6rem Georgia,serif}.msg{color:var(--acc);min-height:1.4em}
+</style></head><body>
+<header><h1>Opportunity Alerts</h1><nav id="nav" hidden></nav></header>
+<main id="m"></main>
+<script>
+let T=localStorage.t, tab='Pending';
+const $=(s)=>document.querySelector(s), m=$('#m');
+const api=async(p,o={})=>{const r=await fetch('/api'+p,{...o,headers:{'Content-Type':'application/json',Authorization:'Bearer '+T},body:o.body&&JSON.stringify(o.body)});const j=await r.json();if(!r.ok)throw new Error(j.error);return j};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function login(){m.innerHTML=`<div class="row" style="display:block;max-width:360px;margin:3rem auto"><h2>Staff sign in</h2>
+<input id="l" placeholder="Email or phone"><input id="p" type="password" placeholder="Password">
+<button class="p" onclick="doLogin()">Sign in</button><p class="msg" id="e"></p></div>`;$('#nav').hidden=true}
+async function doLogin(){try{const r=await api('/auth/login',{method:'POST',body:{login:$('#l').value,password:$('#p').value}});
+if(r.role==='student')throw new Error('This portal is for officers and administrators');T=r.token;localStorage.t=T;show('Pending')}catch(e){$('#e').textContent=e.message}}
+function show(t){tab=t;const n=$('#nav');n.hidden=false;
+n.innerHTML=['Pending','Published','Closing Soon','Expired','Post','Stats'].map(x=>`<button class="${x===t?'on':''}" onclick="show('${x}')">${x==='Post'?'Post opportunity':x}</button>`).join(' ')+' <button onclick="localStorage.clear();T=null;login()">Sign out</button>';
+({Post:post,Stats:stats}[t]||(()=>list(t)))()}
+async function list(s){try{const rows=await api('/admin/listings?status='+encodeURIComponent(s));
+m.innerHTML=rows.length?rows.map(l=>`<div class="row"><div><b>${esc(l.title)}</b><div class="mut">${esc(l.organisation)} · ${l.category} · due ${l.deadline.slice(0,16)} · ${l.source}</div></div>
+${l.status==='Pending'?`<button class="p" onclick="act(${l.id},'approve')">Approve</button><button onclick="act(${l.id},'reject')">Reject</button>`:`<span class="mut">${l.status}</span>`}</div>`).join(''):`<p class="mut">No ${s.toLowerCase()} listings.</p>`}catch(e){login()}}
+async function act(id,a){await api(`/admin/listings/${id}/${a}`,{method:'POST'});show(tab)}
+function post(){m.innerHTML=`<div class="row" style="display:block"><div class="grid">
+<div><label>Title</label><input id="t"></div><div><label>Organisation</label><input id="o"></div>
+<div><label>Category</label><select id="c"><option>scholarship<option>grant<option>internship<option>job</select></div>
+<div><label>Deadline</label><input id="d" type="datetime-local"></div>
+<div><label>Eligible faculty (blank = all)</label><input id="f"></div><div><label>Eligible year of study (blank = all)</label><input id="y" type="number" min="1" max="6"></div></div>
+<label>Apply link</label><input id="u"><label>Description</label><textarea id="x" rows="3"></textarea>
+<button class="p" onclick="send()">Publish and alert students</button><p class="msg" id="e"></p></div>`}
+async function send(){try{await api('/admin/listings',{method:'POST',body:{title:$('#t').value,organisation:$('#o').value,category:$('#c').value,deadline:$('#d').value.replace('T',' '),
+eligible_faculty:$('#f').value,eligible_level:$('#y').value,apply_url:$('#u').value,description:$('#x').value}});$('#e').textContent='Published. Matching students have been alerted.'}catch(e){$('#e').textContent=e.message}}
+async function stats(){const s=await api('/admin/stats');const L={listings_published:'Listings published',alerts_sent:'Alerts sent',push_pct:'Delivered by push (%)',sms_fallback_pct:'SMS fallback (%)',avg_delivery_seconds:'Average seconds, approval to delivery',opened_pct:'Alerts opened (%)',changed_prefs_pct:'Students who changed preferences (%)',active_pct:'Students active in last 7 days (%)'};
+m.innerHTML=Object.keys(L).map(k=>`<div class="row"><div>${L[k]}</div><div class="stat">${s[k]??'–'}</div></div>`).join('')}
+T?show('Pending'):login();
+</script></body></html>
